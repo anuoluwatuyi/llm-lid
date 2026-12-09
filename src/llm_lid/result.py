@@ -44,12 +44,31 @@ class TagResult:
         seq = self._language_positions(ignore)
         return [i for (i, lab), (_, prev) in zip(seq[1:], seq) if lab != prev]
 
-    def cmi(self, ignore: Optional[Iterable[str]] = None) -> float:
-        """Code-Mixing Index (Das and Gamback, 2014): 100 * (1 - max_lang / (n - u))."""
+    def _matrix(self, ignore: Optional[Iterable[str]]):
+        """(matrix language, its token count, N). The matrix language is the most frequent one;
+        on a tie, the one that occurs first. (None, 0, 0) if there are no language tokens."""
         langs = [lab for _, lab in self._language_positions(ignore)]
         if not langs:
+            return None, 0, 0
+        lang, top = Counter(langs).most_common(1)[0]
+        return lang, top, len(langs)
+
+    def cmi(self, ignore: Optional[Iterable[str]] = None) -> float:
+        """Code-Mixing Index (Das and Gamback, 2014): 100 * (1 - max_lang / (n - u))."""
+        _, top, n = self._matrix(ignore)
+        return 100.0 * (1 - top / n) if n else 0.0
+
+    def cu(self, ignore: Optional[Iterable[str]] = None, wm: float = 0.5, wp: float = 0.5) -> float:
+        """Utterance-level code-switching measure C_u (Gamback and Das, 2016, Eq. 4).
+
+        100 * (wm * (N - max_lang) + wp * P) / N, where N is the number of language tokens and
+        P the number of switch points. The default equal weights give Eq. 11. 0 when N is 0.
+        """
+        _check_weights(wm, wp)
+        _, top, n = self._matrix(ignore)
+        if not n:
             return 0.0
-        return 100.0 * (1 - Counter(langs).most_common(1)[0][1] / len(langs))
+        return 100.0 * (wm * (n - top) + wp * len(self.switch_points(ignore))) / n
 
     def spans(self) -> list:
         """Runs of consecutive tokens with the same label."""
@@ -72,3 +91,41 @@ class TagResult:
 
     def to_conll(self) -> str:
         return "\n".join(f"{t.token}\t{t.label}" for t in self.tokens)
+
+
+def _check_weights(wm: float, wp: float) -> None:
+    if abs(wm + wp - 1) > 1e-9:
+        raise ValueError(f"wm and wp must add up to 1, got {wm} + {wp}.")
+
+
+def cc(
+    results: Iterable[TagResult],
+    ignore: Optional[Iterable[str]] = None,
+    wm: float = 0.5,
+    wp: float = 0.5,
+    ws: float = 5 / 6,
+) -> float:
+    """Corpus-level code-switching measure C_c (Gamback and Das, 2016, Eq. 10).
+
+    results: one TagResult per utterance, in corpus order.
+
+    100/U * [sum over utterances of (wm * fm + wp * (fp + delta)) + ws * S], where
+    fm = (N - max_lang) / N, fp = P / N, delta = 1 if the utterance's matrix language differs
+    from the previous utterance's, and S is the number of utterances with code-switching.
+    The default weights give Eq. 12. delta is 0 when either utterance has no language tokens.
+    The value is not capped at 100.
+    """
+    _check_weights(wm, wp)
+    results = list(results)
+    if not results:
+        return 0.0
+    total, switched, prev = 0.0, 0, None
+    for r in results:
+        lang, top, n = r._matrix(ignore)
+        if n:
+            total += (wm * (n - top) + wp * len(r.switch_points(ignore))) / n
+            switched += top < n
+        if prev is not None and lang is not None and lang != prev:
+            total += wp
+        prev = lang
+    return 100.0 * (total + ws * switched) / len(results)

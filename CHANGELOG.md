@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `TagResult.cu()`: utterance-level code-switching measure C_u, which also counts switch points (Gamback and Das, 2016)
+- `cc()`: corpus-level code-switching measure C_c over a list of results (Gamback and Das, 2016)
+
 ## 0.1.0 (2026-10-13)
 
 First release.

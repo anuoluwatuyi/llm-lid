@@ -73,10 +73,20 @@ result.labels          # ['eng', 'pcm', ...]
 result.tokens          # TokenLabel(token, label, start, end, source) with character offsets
 result.switch_points() # indices where the language changes
 result.cmi()           # Code-Mixing Index (Das and Gamback, 2014)
+result.cu()            # utterance-level switching, with switch points (Gamback and Das, 2016)
 result.spans()         # runs of the same label
 result.to_dict()       # JSON-ready
 result.to_conll()      # token<TAB>label lines
 result.raw_responses   # raw model replies, for auditing
+```
+
+For a whole corpus, pass one result per utterance, in order, to `cc`:
+
+```python
+from llm_lid import cc
+
+results = tagger.tag_batch(utterances)
+cc(results)            # corpus-level switching C_c (Gamback and Das, 2016)
 ```
 
 ## How it works

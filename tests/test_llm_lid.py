@@ -3,7 +3,7 @@ import re
 
 import pytest
 
-from llm_lid import LabelingError, LabelSet, LanguageTagger, is_universal, tokenize
+from llm_lid import LabelingError, LabelSet, LanguageTagger, cc, is_universal, tokenize
 from llm_lid.prompt import parse_labels
 
 LEXICON = {"i": "eng", "no": "pcm", "fit": "pcm", "come": "eng", "today": "eng", "because": "eng",
@@ -39,7 +39,25 @@ def test_tag_text():
     assert res.tokens[-1].source == "rule"
     assert res.switch_points() == [1, 3, 7, 8, 9]
     assert round(res.cmi(), 2) == 40.0
+    assert round(res.cu(), 2) == 45.0  # 100 * (10 - 6 + 5) / (2 * 10)
     assert res.tokens[0].start == 0
+
+
+def test_corpus_cc():
+    tagger = LanguageTagger(fake_model)
+    results = [
+        tagger.tag("I no fit come today because rain dey fall for Lagos."),  # N=10, max=6, P=5, eng
+        tagger.tag(["abeg", "dey", "come"]),  # N=3, max=2, P=1, pcm: matrix switch
+        tagger.tag(["abeg"]),  # monolingual pcm, no matrix switch
+        tagger.tag(["!"]),  # no language tokens
+    ]
+    assert round(results[1].cu(), 2) == 33.33
+    assert results[3].cu() == 0.0
+    # 100/4 * [(0.2 + 0.25) + (1/6 + 1/6 + 0.5) + 0 + 0 + 5/6 * 2]
+    assert round(cc(results), 2) == 73.75
+    assert cc([]) == 0.0
+    with pytest.raises(ValueError):
+        cc(results, wm=0.7, wp=0.7)
 
 
 def test_pretokenized_and_word():
